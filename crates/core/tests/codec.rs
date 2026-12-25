@@ -109,13 +109,19 @@ fn check(name: &str, packed: Option<Vec<u8>>, plain: &[u8], open: Open, load: Lo
         assert!(out == plain, "{name}: wrong output after resuming");
         eprintln!("{name}: {} -> {} bytes in {lives} lives", packed.len(), plain.len());
     }
-    // Damage must never pass for good data.
+    // Damage must never pass for good data. A zstd frame need not have a
+    // checksum (bit 2 of its fifth byte), and macOS's tar may leave it out;
+    // then only a cut can be noticed for certain.
+    let sums = !name.starts_with("zstd") || packed[4] & 4 != 0;
+    if !sums {
+        eprintln!("{name}: made without a checksum, so only cuts are tested");
+    }
     for i in 1..40 {
         let mut b = packed.clone();
         let at = b.len() * i / 40;
         b[at] ^= 1 << (i % 8);
         if let Ok(out) = all(&mut *open(src(&b, 0))) {
-            assert!(out == plain, "{name}: damage at {at} went unnoticed");
+            assert!(out == plain || !sums, "{name}: damage at {at} went unnoticed");
         }
         assert!(all(&mut *open(src(&packed[..at], 0))).is_err(), "{name}: cut at {at} went unnoticed");
     }
@@ -202,6 +208,9 @@ fn zstd_files() {
     }
     let open: Open = |s| Box::new(Zstd::new(s));
     let load: Load = |s, l| Ok(Box::new(Zstd::load(s, l)?));
+    let made = pipe("zstd", &["-c", "-3", "--check"], &p);
+    assert!(made.as_ref().is_none_or(|b| b[4] & 4 != 0), "zstd was told to add a checksum");
+    check("zstd tool", made, &p, open, load);
     for level in ["1", "3", "9", "19"] {
         let opt = format!("zstd:compression-level={level}");
         let packed = windows_tar(&["--zstd", "--options", &opt], &p);
