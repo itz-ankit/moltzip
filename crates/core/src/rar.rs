@@ -349,6 +349,13 @@ fn volume5(h: &mut Headers, add: Add) -> Result<bool> {
     Ok(false)
 }
 
+/// The permissions a RAR file records. Some files name Unix as their system
+/// but hold DOS attributes: 0x20, "archive", would let only the group read.
+/// A real Unix mode always has file type bits, which DOS attributes lack.
+fn unix_mode(unix: bool, attributes: u32) -> Option<u32> {
+    (unix && attributes & 0xF000 != 0).then_some(attributes & 0o7777)
+}
+
 fn file5(f: &mut Fields, extra: &[u8]) -> Result<Entry> {
     let flags = f.vint()?;
     let size = f.vint()?;
@@ -439,7 +446,7 @@ fn file5(f: &mut Fields, extra: &[u8]) -> Result<Entry> {
         name,
         what,
         start: 0,
-        mode: unix.then_some(attributes as u32 & 0o7777),
+        mode: unix_mode(unix, attributes as u32),
         mtime,
         packed: Packed { ranges: Vec::new(), size, stored, version, dict, solid: info & 0x40 != 0, crypt, crc, blake },
     })
@@ -528,7 +535,7 @@ fn file4(f: &mut Fields, flags: u16) -> Result<(Entry, u64)> {
         name,
         what,
         start: 0,
-        mode: unix.then_some(attributes & 0o7777),
+        mode: unix_mode(unix, attributes),
         mtime,
         packed: Packed {
             ranges: Vec::new(),
@@ -575,4 +582,17 @@ fn name4(b: &[u8], unicode: bool) -> String {
         }
     }
     String::from_utf16_lossy(&out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dos_attributes_are_not_taken_for_permissions() {
+        assert_eq!(unix_mode(true, 0x81a4), Some(0o644));
+        assert_eq!(unix_mode(true, 0x20), None);
+        assert_eq!(unix_mode(true, 0), None);
+        assert_eq!(unix_mode(false, 0x81a4), None);
+    }
 }
