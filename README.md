@@ -160,9 +160,8 @@ flowchart LR
     E --> B
     B -- "No, or compressed tar" --> F[Decode it all<br>once to check it]
     F --> G[Decode again from<br>the front, writing files]
-    G --> H[Save files and<br>decoder state]
-    H --> I[Free the part<br>already read]
-    I --> G
+    G --> H[Save progress, free<br>the part already read]
+    H --> G
 ```
 
 **From the end.** An archive with many files is extracted last to first. Once a batch is safely on disk, the
