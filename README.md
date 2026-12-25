@@ -152,15 +152,15 @@ MoltZip refuses an archive it can't handle before it changes anything.
 ## How it works
 
 ```mermaid
-flowchart LR
-    A[Open archive] --> B{Does the next<br>file or block fit in<br>the free space?}
+flowchart TB
+    A[Open archive] --> B{Does the next part<br>fit in the free space?}
     B -- Yes --> C[Extract a batch<br>from the end]
     C --> D[Flush and<br>read back]
     D --> E[Cut the end<br>off the archive]
     E --> B
     B -- "No, or compressed tar" --> F[Decode it all<br>once to check it]
-    F --> G[Decode again from<br>the front, writing files]
-    G --> H[Save progress, free<br>the part already read]
+    F --> G[Decode again,<br>writing files]
+    G --> H[Save progress and<br>free what was read]
     H --> G
 ```
 
