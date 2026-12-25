@@ -1,0 +1,27 @@
+[package]
+name = "moltzip"
+description = "Extract huge archives in place: the archive is shed as your files come out."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "moltzip"
+path = "src/main.rs"
+
+[dependencies]
+moltzip-core.workspace = true
+anyhow.workspace = true
+clap = { version = "4", features = ["derive"] }
+rpassword = "7"
+
+[dev-dependencies]
+tempfile.workspace = true
+zip.workspace = true
+tar.workspace = true
+sevenz-rust2 = { version = "0.27", default-features = false, features = ["compress", "aes256", "util"] }
+flate2 = "1"
+bzip2 = "0.6"
+lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "xz", "encoder"] }
+ruzstd = "0.8"
+crc32fast = "1"

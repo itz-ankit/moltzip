@@ -1,0 +1,39 @@
+MoltZip @VERSION@ for Mac - TEST VERSION
+========================================
+
+MoltZip unpacks an archive (.zip, .rar, .7z, .tar.gz and others) "in place":
+the archive shrinks as your files come out, so you need much less free space.
+
+This is an early version. Please use archives you have another copy of.
+Needs macOS 11 or newer, Apple Silicon or Intel.
+
+
+1. SET UP (once)
+----------------
+- Unzip this folder and drag MoltZip.app into Applications.
+- macOS blocks downloaded apps that aren't registered with Apple, and this one
+  isn't. Open MoltZip once and close the warning. Then open System Settings,
+  Privacy & Security, scroll down, and click "Open Anyway" next to MoltZip.
+
+
+2. UNPACK AN ARCHIVE
+--------------------
+- Open MoltZip and drag an archive onto its window, or click "Choose archive...".
+- It shows the space it needs and where the files will go.
+- Choose "Keep the archive", or let MoltZip REMOVE it as the files come out.
+  Removing is the default.
+- Click the blue button. If it is interrupted, open the same archive again and
+  click "Carry on extracting".
+
+
+3. IF SOMETHING GOES WRONG
+--------------------------
+Please run the self test and send back the text it shows. It makes its own small
+archives in a temporary folder and touches none of your files. In Terminal, type
+"bash " with a space, drag "Self test.command" into the window, press Return.
+
+
+The folder also holds moltzip, the same program for Terminal, and
+MoltZip.command, which asks for an archive and runs it.
+
+To remove MoltZip, delete the app and ~/Library/Application Support/MoltZip.

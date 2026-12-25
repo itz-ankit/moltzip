@@ -1,0 +1,61 @@
+# The archives come from libarchive's test suite (https://github.com/libarchive/libarchive,
+# libarchive/test, 2-clause BSD licence), renamed. Each is followed by the CRC-32, size and path
+# of the files 7-Zip extracts from it. The word after an archive is its password.
+# RAR 5 solid
+rar5_multiple_files_solid.rar -
+  7e13b2c6 4096 test1.bin
+  f166afcb 4096 test2.bin
+  9fb123d9 4096 test3.bin
+  10c43ed4 4096 test4.bin
+# RAR 5 folders and x86 filter
+rar5_win32.rar -
+  7cca70cd 1200 test.bin
+  7e13b2c6 4096 test1.bin
+  f166afcb 4096 test2.bin
+  9fb123d9 4096 test3.bin
+  10c43ed4 4096 test4.bin
+  b9d155f2 4096 test5.bin
+  36a448ff 4096 test6.bin
+# RAR 5 ARM filter
+rar5_arm.rar -
+  886f91eb 90808 elf-Linux-ARMv7-ls
+# RAR 5 BLAKE2sp checksum
+rar5_blake2.rar -
+  7e5ec49e 814 cebula.txt
+# RAR 5 solid in volumes
+rar5_multiarchive_solid.part01.rar -
+  7e5ec49e 814 cebula.txt
+  886f91eb 90808 elf-Linux-ARMv7-ls
+  7cca70cd 1200 test.bin
+  7e13b2c6 4096 test1.bin
+  f166afcb 4096 test2.bin
+  9fb123d9 4096 test3.bin
+  10c43ed4 4096 test4.bin
+  b9d155f2 4096 test5.bin
+  36a448ff 4096 test6.bin
+# RAR 5 solid, encrypted headers
+rar5_solid_encrypted_filenames.rar password
+  ee5a6e55 18 a.txt
+  a9fa1485 18 b.txt
+  949a3d35 18 c.txt
+  26bae125 18 d.txt
+# RAR 5 hard link
+rar5_hardlink.rar -
+  7d931721 5 file.txt
+  7d931721 5 hardlink.txt
+# RAR 4 volumes
+rar_multivolume_multiple_files.part1.rar -
+  5e05a663 20111 LibarchiveAddingTest.html
+  5e05a663 20111 LibarchiveAddingTest2.html
+# RAR 4 distance state
+rar3_lowdist_reset.rar -
+  6ff838dc 64 lowdist-reset.bin
+# RAR 4 solid, encrypted headers
+rar4_solid_encrypted_filenames.rar password
+  ee5a6e55 18 a.txt
+  a9fa1485 18 b.txt
+  949a3d35 18 c.txt
+  26bae125 18 d.txt
+# RAR 4 filters
+rar_filter.rar -
+  4db10349 204288 bsdcat.exe

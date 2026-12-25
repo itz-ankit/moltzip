@@ -1,0 +1,4 @@
+# Local Windows GNU setup: Rust's bundled dlltool cannot start an assembler,
+# so import libraries are made with the TDM-GCC dlltool, which ships its own `as`.
+[target.x86_64-pc-windows-gnu]
+rustflags = ["-C", "dlltool=C:/TDM-GCC-64/bin/dlltool.exe"]

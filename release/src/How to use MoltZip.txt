@@ -1,0 +1,75 @@
+MoltZip 0.2.2 - How to use it
+==============================
+
+MoltZip unpacks an archive (.zip, .rar, .7z, .tar.gz and others) "in place": the
+archive shrinks as your files come out, so your disk only needs room for the
+files, not for the files plus the archive. That helps most with a big archive
+on a nearly full disk.
+
+
+1. FIRST TIME
+-------------
+- Put MoltZipApp.exe somewhere it can stay, for example Documents\MoltZip
+  (not Downloads, if you clean that folder out).
+- Double-click it. Windows will probably say "Windows protected your PC",
+  because the program isn't signed by a company. Click "More info", then
+  "Run anyway". Your antivirus may also ask about it once.
+
+
+2. UNPACKING AN ARCHIVE
+-----------------------
+- Drag the archive onto the MoltZip window, or click "Choose archive...".
+- MoltZip shows how much free space it needs compared with a normal unpack,
+  and where the files will go (a folder next to the archive, named after it).
+- Click "Extract and remove archive". The zipper opens as the files come out. When it's done, click "Open folder".
+
+IMPORTANT: by default the archive is DELETED, piece by piece, as the files come
+out. To keep the archive as well, choose "Keep the archive" first. If the archive is precious and you have no other copy, keep a backup
+until you trust MoltZip.
+
+
+3. RIGHT-CLICK MENU (optional)
+------------------------------
+On the first screen (or under "More options"), click "Add to Explorer". After that you
+can right-click any archive and choose "Extract with MoltZip". On Windows 11 it
+is under "Show more options". "Remove" takes it out again. If you move
+MoltZipApp.exe later, click "Add to Explorer" again.
+
+
+4. IF SOMETHING STOPS IT
+------------------------
+The "Stop" button, a crash, or a power cut lose nothing. Open the same archive
+in MoltZip again and click "Carry on extracting". Or click "Turn the rest back
+into an archive" to stop for good: the files already unpacked stay, and the
+rest becomes a normal archive again.
+
+
+5. WHAT IT OPENS
+----------------
+- ZIP, 7z and RAR (including password-protected ones)
+- tar, .tar.gz, .tgz, .tar.bz2, .tar.xz, .tar.zst
+- Split archives. Keep all pieces in one folder and open:
+    name.zip.001 or name.7z.001    the .001 file
+    name.z01, name.z02, name.zip   the .zip file
+    name.part1.rar, name.part2.rar the part1 file
+
+If MoltZip can't handle an archive, it says so before touching anything.
+
+
+6. GOOD TO KNOW
+---------------
+- One huge file inside an archive is fine too: MoltZip frees the archive while
+  that file is still coming out. It checks the whole archive first, so nothing
+  seems to happen to the free space for a while.
+- USB sticks and SD cards are often formatted as FAT32 or exFAT. There, a huge
+  file's part of the archive can only be freed once the file is complete.
+- "Turn the rest back into an archive" doesn't work for RAR, .tar.gz and a few
+  others. MoltZip tells you; carry on extracting instead.
+- "Always leave free" (in More options, 2 GB by default) is space MoltZip never
+  uses, so your disk never fills up completely.
+- MoltZip keeps a few tiny progress notes in %LOCALAPPDATA%\MoltZip. To keep
+  them next to the program instead, create an empty folder called
+  "moltzip-state" beside MoltZipApp.exe.
+- Needs Windows 10 or 11 (64-bit).
+- MoltZip is free, under the MIT or Apache-2.0 licence. The licences of the parts
+  it is built from are in "Licences.txt".

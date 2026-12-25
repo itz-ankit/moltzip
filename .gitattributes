@@ -1,0 +1,6 @@
+* text=auto
+*.sh text eol=lf
+*.command text eol=lf
+*.rar binary
+*.rgba binary
+crates/cli/tests/fixtures/rar/expected.txt text eol=lf

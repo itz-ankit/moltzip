@@ -1,0 +1,31 @@
+[package]
+name = "moltzip-core"
+description = "MoltZip engine: extract archives in place, freeing the archive as files come out."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zip.workspace = true
+tar.workspace = true
+crc32fast = "1"
+rayon = "1"
+fs4 = "0.13"
+sevenz-rust2 = { version = "0.27", default-features = false, features = ["aes256", "bzip2", "brotli", "deflate", "lz4", "ppmd"] }
+# Pinned: its decoder state is saved to disk half way through a file.
+miniz_oxide = { version = "=0.9.1", features = ["serde", "std"] }
+bzip2 = "0.6"
+ppmd-rust = "1.6"
+aes = "0.8"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[target."cfg(unix)".dependencies]
+libc = "0.2"
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_IO", "Win32_System_Ioctl", "Win32_Storage_FileSystem"] }

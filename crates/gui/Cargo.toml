@@ -1,0 +1,21 @@
+[package]
+name = "moltzip-gui"
+description = "MoltZip desktop app: extract archives in place by clicking."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "MoltZipApp"
+path = "src/main.rs"
+
+[dependencies]
+moltzip-core.workspace = true
+anyhow.workspace = true
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+
+[target."cfg(any(windows, target_os = \"macos\"))".dependencies]
+rfd = "0.18"
+
+[target."cfg(windows)".build-dependencies]
+winresource = "0.1"

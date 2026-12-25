@@ -1,0 +1,44 @@
+name: Mac
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tests
+        run: cargo test --locked -p moltzip-core -p moltzip
+      - name: Build the app
+        run: packaging/mac/build.sh
+      - name: Self test of the finished program
+        run: bash "target/mac/MoltZip-mac/Self test.command"
+      - name: The app starts and opens an archive
+        run: |
+          mkdir sample && cp README.md sample/
+          zip -qr sample.zip sample
+          target/mac/MoltZip-mac/MoltZip.app/Contents/MacOS/MoltZip "$PWD/sample.zip" > app.log 2>&1 &
+          pid=$!
+          sleep 8
+          screencapture -x app.png || true
+          cat app.log
+          kill -0 $pid
+          kill $pid
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MoltZip-mac
+          path: target/mac/MoltZip-*-mac.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: app-screenshot
+          path: app.png
+          if-no-files-found: ignore
