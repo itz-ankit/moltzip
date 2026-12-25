@@ -389,12 +389,17 @@ pub fn available_space(dir: &Path) -> io::Result<u64> {
 }
 
 /// Applies the permission bits an archive recorded. Setuid, setgid and
-/// sticky are never restored. Windows has no such bits.
+/// sticky are never restored. No bits at all means that the archive did not
+/// record any, as some RAR files do; the file then keeps the usual ones, or
+/// nobody could open it. Windows has no such bits.
 pub fn set_mode(file: &File, mode: u32) -> io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(std::fs::Permissions::from_mode(mode & 0o777))
+        match mode & 0o777 {
+            0 => Ok(()),
+            bits => file.set_permissions(std::fs::Permissions::from_mode(bits)),
+        }
     }
     #[cfg(windows)]
     {
@@ -476,6 +481,20 @@ mod tests {
             let after = space_used(&f, dir.path());
             assert!(before - after >= 8 << 20, "space used went from {before} to {after}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_without_recorded_permissions_stays_readable() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let f = File::create(dir.path().join("a")).unwrap();
+        let bits = || f.metadata().unwrap().permissions().mode() & 0o7777;
+        let usual = bits();
+        set_mode(&f, 0).unwrap();
+        assert_eq!(bits(), usual);
+        set_mode(&f, 0o4750).unwrap();
+        assert_eq!(bits(), 0o750);
     }
 
     #[test]

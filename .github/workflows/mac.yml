@@ -8,17 +8,25 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash packaging/mac/ci-step.sh {0}
+
+# Both jobs run at the same time. Only use the app when both have passed.
 jobs:
-  build:
+  tests:
     runs-on: macos-latest
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash packaging/mac/ci-step.sh {0}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Tests
         run: cargo test --locked --no-fail-fast -p moltzip-core -p moltzip
+
+  app:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
       - name: Build the app
         run: packaging/mac/build.sh
       - name: Self test of the finished program
