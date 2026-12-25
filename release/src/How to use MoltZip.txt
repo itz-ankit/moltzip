@@ -70,6 +70,8 @@ If MoltZip can't handle an archive, it says so before touching anything.
 - MoltZip keeps a few tiny progress notes in %LOCALAPPDATA%\MoltZip. To keep
   them next to the program instead, create an empty folder called
   "moltzip-state" beside MoltZipApp.exe.
+- "moltzip.exe" is the same program for the command line. You don't need it to use
+  the app. Type "moltzip --help" in its folder to see what it can do.
 - Needs Windows 10 or 11 (64-bit).
 - MoltZip is free, under the MIT or Apache-2.0 licence. The licences of the parts
   it is built from are in "Licences.txt".

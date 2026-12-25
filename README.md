@@ -41,7 +41,22 @@ MoltZip frees the parts of the archive it no longer needs while it works.
 
 ## Install
 
-There is no download on the Releases page yet, so build it from source. You need [Rust](https://rustup.rs) 1.95 or newer.
+| System | Download |
+|---|---|
+| Windows 10 or 11, 64-bit | [MoltZip-0.2.2-windows.zip](https://github.com/itz-ankit/moltzip/releases/download/v0.2.2/MoltZip-0.2.2-windows.zip) |
+| macOS 11 or newer, Intel or Apple Silicon (test version) | [MoltZip-0.2.2-mac.zip](https://github.com/itz-ankit/moltzip/releases/download/v0.2.2/MoltZip-0.2.2-mac.zip) |
+
+Unzip it and open MoltZip. Each zip holds the app, the command-line tool and a short guide. The
+[release page](https://github.com/itz-ankit/moltzip/releases/tag/v0.2.2) has the SHA-256 checksums.
+
+Neither build is signed with a paid certificate, so the system warns you the first time:
+
+- **Windows:** click "More info", then "Run anyway".
+- **macOS:** open MoltZip once, close the warning, then click "Open Anyway" in System Settings, Privacy & Security.
+
+## Build from source
+
+You need [Rust](https://rustup.rs) 1.95 or newer.
 
 ### Windows
 
@@ -61,8 +76,6 @@ The programs are in `target\release`:
 MoltZip is built with Rust's GNU toolchain, using the paths in `env.ps1` and `.cargo/config.toml`.
 Those are the author's own: with the GNU toolchain, point `dlltool` in `.cargo/config.toml` at yours. Rust's
 default MSVC toolchain ignores that setting but has not been tested.
-
-The app isn't signed, so Windows may show a warning the first time it opens.
 
 ### macOS
 
