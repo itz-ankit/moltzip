@@ -437,26 +437,44 @@ mod tests {
     use super::*;
     use std::io::Write;
 
+    /// Disk space in use, for comparing before and after. Unix counts the
+    /// file's own blocks, because APFS returns freed space to the disk only
+    /// some time later. Windows counts the whole disk, because the file's
+    /// size there shrinks before its space is really given back.
+    fn space_used(file: &File, dir: &Path) -> i64 {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let _ = dir;
+            file.metadata().unwrap().blocks() as i64 * 512
+        }
+        #[cfg(windows)]
+        {
+            let _ = file;
+            -(available_space(dir).unwrap() as i64)
+        }
+    }
+
     #[test]
     fn shortening_frees_space_while_the_file_is_open() {
         let dir = tempfile::tempdir().unwrap();
         let mut f = File::create(dir.path().join("a")).unwrap();
         f.write_all(&vec![1u8; 64 << 20]).unwrap();
         f.sync_all().unwrap();
-        let before = available_space(dir.path()).unwrap();
+        let before = space_used(&f, dir.path());
         shorten(&f, 1000).unwrap();
-        let after = available_space(dir.path()).unwrap();
-        assert!(after >= before + (32 << 20), "free space went from {before} to {after}");
+        let after = space_used(&f, dir.path());
+        assert!(before - after >= 32 << 20, "space used went from {before} to {after}");
         assert_eq!(f.metadata().unwrap().len(), 1000);
 
         // Also with its start already freed, which must not be allocated again.
         f.write_all(&vec![1u8; 64 << 20]).unwrap();
         f.sync_all().unwrap();
         if punch_hole(&f, 0, 40 << 20).unwrap() {
-            let before = available_space(dir.path()).unwrap();
+            let before = space_used(&f, dir.path());
             shorten(&f, 48 << 20).unwrap();
-            let after = available_space(dir.path()).unwrap();
-            assert!(after >= before + (8 << 20), "free space went from {before} to {after}");
+            let after = space_used(&f, dir.path());
+            assert!(before - after >= 8 << 20, "space used went from {before} to {after}");
         }
     }
 

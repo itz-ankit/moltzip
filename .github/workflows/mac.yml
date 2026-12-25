@@ -12,10 +12,13 @@ jobs:
   build:
     runs-on: macos-latest
     timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash packaging/mac/ci-step.sh {0}
     steps:
       - uses: actions/checkout@v7
       - name: Tests
-        run: cargo test --locked -p moltzip-core -p moltzip
+        run: cargo test --locked --no-fail-fast -p moltzip-core -p moltzip
       - name: Build the app
         run: packaging/mac/build.sh
       - name: Self test of the finished program
