@@ -14,6 +14,12 @@ Needs macOS 11 or newer, Apple Silicon or Intel.
 - macOS blocks downloaded apps that aren't registered with Apple, and this one
   isn't. Open MoltZip once and close the warning. Then open System Settings,
   Privacy & Security, scroll down, and click "Open Anyway" next to MoltZip.
+- No "Open Anyway" button, or macOS says MoltZip is damaged? With MoltZip in
+  Applications, open Terminal, paste this line, press Return, and open MoltZip
+  again. It removes the "downloaded" mark from MoltZip only, so macOS skips its
+  check of this one app:
+
+  xattr -dr com.apple.quarantine /Applications/MoltZip.app
 
 
 2. UNPACK AN ARCHIVE
