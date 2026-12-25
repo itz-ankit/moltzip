@@ -1,123 +1,245 @@
+<div align="center">
+
+<img src="crates/gui/assets/icon.png" width="96" height="96" alt="">
+
 # MoltZip
 
-Extracts an archive **in place**: the archive shrinks as your files come out,
-so you need room for the files, not for the files plus the archive. Every step
-is crash safe. If the power goes out or you press Ctrl+C, run the same command
-again and it carries on where it stopped.
+**Extract big archives on a nearly full disk.**
 
-## The app
+The archive shrinks as your files come out, so you need room for the files,<br>
+not for the files plus the archive.
 
-Double-click `dist\MoltZipApp.exe`. Then drop an archive on the window, or click
-**Choose archive…**. MoltZip shows how much space it needs compared with a normal
-extraction. Click **Extract and remove archive**, or choose "Keep the archive"
-first for a normal extraction. The zipper opens as the files come out.
+[![Mac build and tests](https://github.com/itz-ankit/moltzip/actions/workflows/mac.yml/badge.svg)](https://github.com/itz-ankit/moltzip/actions/workflows/mac.yml)
+[![Written in Rust](https://img.shields.io/badge/written_in-Rust-1E5BCB?logo=rust&logoColor=white)](https://www.rust-lang.org)
+[![Windows and macOS](https://img.shields.io/badge/platform-Windows_%7C_macOS-0B787C)](#install)
+[![Licence: MIT or Apache-2.0](https://img.shields.io/badge/licence-MIT_or_Apache--2.0-4B5F75)](#licence)
 
-- **Right-click menu:** the **Add to Explorer** button on the first screen (and
-  under "More options") adds an entry to Explorer's right-click menu for archives. On Windows 11 it is
-  under "Show more options". It only touches your user's registry settings, and
-  **Remove** takes it out again.
-- **Opening archives directly:** you can drag an archive onto `MoltZipApp.exe`, or
-  choose MoltZip in "Open with".
-- **Stop** pauses safely. Open the same archive again to carry on, or click
-  **Turn the rest back into an archive** to stop for good.
-- **Passwords:** for an encrypted archive, MoltZip asks for the password.
+[Install](#install) · [Usage](#usage) · [Formats](#formats) · [How it works](#how-it-works) · [Benchmark](#benchmark) · [**Try the simulation**](https://itz-ankit.github.io/project-repository/work/moltzip#demo)
 
-The command-line tool `moltzip.exe` does the same things and is described below.
+<img src="docs/images/extract.gif" width="600" alt="MoltZip extracting a 980.8 MB zip. A zipper opens across the window as the files come out.">
 
-## Mac
+<sub>A real run: 560 files, 1.1 GB, from a 980.8 MB zip. It asked for 140.1 MB of free space instead of 1.1 GB.</sub>
 
-`packaging/mac/build.sh` builds the app for Apple Silicon and Intel, on a Mac with
-Rust and Xcode's command-line tools. On GitHub, the **Mac** workflow runs the tests,
-builds the app, runs the self test, and keeps the result as the artifact `MoltZip-mac`.
-The app is not registered with Apple, so macOS asks before it opens the first time.
+</div>
+
+## Why
+
+A normal extractor writes every file first and leaves deleting the archive to you. For a while you
+need space for both. With a 60 GB archive and 20 GB free, you are stuck.
+
+MoltZip frees the parts of the archive it no longer needs while it works.
+
+- **Needs less space.** Close to the smallest amount possible: the size of the files minus the size of the archive.
+- **Safe to interrupt.** After a crash, a power cut or Ctrl+C, run it again and it carries on.
+- **Tells you first.** `check` shows the space needed and changes nothing.
+- **Opens what you have.** ZIP, 7z, RAR, tar and split archives, with passwords.
+- **App and command line.** Both use the same engine.
+
+> [!WARNING]
+> By default the archive is **deleted piece by piece** as the files come out. Use "Keep the archive" or
+> `--keep-archive` to keep it. If it is your only copy of something important, make a backup first.
+
+## Install
+
+There is no download on the Releases page yet, so build it from source. You need [Rust](https://rustup.rs) 1.95 or newer.
+
+### Windows
+
+```powershell
+git clone https://github.com/itz-ankit/moltzip.git
+cd moltzip
+cargo build --release
+```
+
+The programs are in `target\release`:
+
+| Program | What it is |
+|---|---|
+| `MoltZipApp.exe` | The app |
+| `moltzip.exe` | The command-line tool |
+
+MoltZip is built with Rust's GNU toolchain, using the paths in `env.ps1` and `.cargo/config.toml`.
+Those are the author's own: with the GNU toolchain, point `dlltool` in `.cargo/config.toml` at yours. Rust's
+default MSVC toolchain ignores that setting but has not been tested.
+
+The app isn't signed, so Windows may show a warning the first time it opens.
+
+### macOS
+
+With Rust and Xcode's command-line tools installed:
+
+```bash
+packaging/mac/build.sh
+```
+
+This makes one build for Apple Silicon and Intel in `target/mac`, for macOS 11 or newer. The app is not
+registered with Apple, so macOS asks before it opens the first time.
+
+### Linux
+
+Not tested.
+
+## Usage
+
+### The app
+
+Drop an archive on the window, or click **Choose archive…**. MoltZip compares the space it needs with a
+normal extraction. Then click **Extract and remove archive**.
+
+<img src="docs/images/app.webp" alt="The app before an extraction, with the space comparison, and halfway through one">
+
+- **Stop** pauses safely. Open the same archive again to carry on, or click **Turn the rest back into an archive** to stop for good.
+- **Add to Explorer** puts MoltZip in the right-click menu for archives on Windows. On Windows 11 it is under "Show more options". **Remove** takes it out again.
+- **Passwords** are asked for when an archive needs one.
+
+### The command line
+
+```console
+$ moltzip check photos.zip
+photos.zip  288.0 MB zip, 288.0 MB to extract in 24 entries
+  available                    12.1 GB
+  standard extraction needs    288.1 MB
+  required                     1.5 MB (+2.0 GB reserved)
+  disk used afterwards         288.1 MB (normal extraction: 576.1 MB, as the archive stays)
+  free space saved during run  286.6 MB
+```
+
+| Command | What it does |
+|---|---|
+| `moltzip check big.zip` | Shows the space plan. Changes nothing |
+| `moltzip list big.zip` | Lists the files |
+| `moltzip x big.zip -o out` | Extracts in place. The archive is gone at the end |
+| `moltzip x big.zip -o out --keep-archive` | Normal extraction. The archive stays |
+| `moltzip restore big.zip` | Stops for good and turns the rest back into a normal archive |
+
+| Option | Meaning |
+|---|---|
+| `-o`, `--output` | Output folder. Default: a folder next to the archive, named after it |
+| `-p`, `--password` | Password. You can also set `MOLTZIP_PASSWORD`, or type it when asked |
+| `--keep-free 5GB` | Free space MoltZip never uses. Default: 2 GB |
+| `--keep-archive` | Removes nothing from the archive |
+| `--no-sparse` | Writes long runs of zeros in full instead of leaving them unallocated |
+| `-y`, `--yes` | Skips the confirmation |
+
+Exit codes: `0` success, `3` not enough space (nothing lost: free some and run it again), `1` any other error.
 
 ## Formats
 
-| Format | Notes |
+| Format | Supported |
 |---|---|
-| `.zip` | Stored, Deflate, Deflate64, LZMA, bzip2, zstd, xz, PPMd. ZipCrypto and AES passwords. Symlinks. |
-| `.7z` | LZMA/LZMA2, BCJ, BCJ2, Delta, bzip2, Deflate, PPMd, LZ4, Brotli. Solid blocks of any size. AES passwords, hidden file names. Symlinks. |
-| `.rar` | RAR 4 and RAR 5, solid archives, passwords, hidden file names, symlinks, hard links, file copies. |
-| `.tar` | Long names, pax headers, symlinks, hard links. |
-| `.tar.gz` `.tar.bz2` `.tar.xz` `.tar.zst` (and `.tgz` ...) | However they were compressed, single-block files included. |
-| Split archives | `name.zip.001` / `name.7z.001`, `name.z01` ... `name.zip`, `name.part1.rar`, `name.rar` + `name.r00`. Open the `.001`, the `.zip`, or the first `.rar`; used-up pieces are emptied, then deleted. |
+| `.zip` | Stored, Deflate, Deflate64, LZMA, bzip2, zstd, xz, PPMd. ZipCrypto and AES passwords. Symlinks |
+| `.7z` | LZMA/LZMA2, BCJ, BCJ2, Delta, bzip2, Deflate, PPMd, LZ4, Brotli. Solid blocks of any size. AES passwords, hidden file names. Symlinks |
+| `.rar` | RAR 4 and RAR 5, solid archives, passwords, hidden file names, symlinks, hard links, file copies |
+| `.tar` | Long names, pax headers, symlinks, hard links |
+| `.tar.gz` `.tar.bz2` `.tar.xz` `.tar.zst` | Also `.tgz` and similar names, single-block files included |
+| Split archives | `name.zip.001`, `name.7z.001`, `name.z01` … `name.zip`, `name.part1.rar`, `name.rar` + `name.r00`. Open the `.001`, the `.zip` or the first `.rar` |
 
-### How space is freed
+<details>
+<summary><b>Limits</b></summary>
 
-- **Many files:** the archive is cut from its end after each batch of files is
-  safely on disk.
-- **One big file, a solid block, or a compressed tar:** the data is decoded from
-  the front. Every so often MoltZip saves the files so far and the decoder's
-  exact state, then frees the part of the archive already read. A run that is
-  cut off continues from the last saved state. This needs a disk that supports
-  sparse files (NTFS, not FAT32 or exFAT). MoltZip has its own Deflate, LZMA,
-  bzip2, zstd and RAR decoders because ordinary ones cannot save their state.
+<br>
 
-In a test, one 200 MB file in archives of 141 to 148 MB needed 55 to 67 MB of
-free space. The least possible is the difference in size, 52 to 59 MB; a normal
-extraction needs 200 MB. `moltzip check` shows the figure for your archive in
-advance.
+- **Not supported:** RAR 2 and older, and sparse files inside a tar (`tar -S`).
+- **Need room for a whole block:** 7z blocks that use BCJ2, bzip2, Deflate, PPMd, LZ4, Brotli or a password, and ZIP entries that are encrypted or use PPMd or Deflate64. Their decoders can't be stopped halfway.
+- **`restore` is not available** for RAR, compressed tar, `.z01` ZIPs, encrypted or BCJ2 7z, and archives with links. You can still stop and continue those.
+- **Freeing space inside one big file** needs a disk that supports sparse files. NTFS does; FAT32 and exFAT don't.
+- **Symlinks on Windows** need Developer Mode or admin rights. Without them, a symlink becomes a small file holding its target, as in Git.
 
-A comparison with HatchZip is in [the design document](MoltZip-Design-Doc.md#41-benchmark-against-hatchzip).
+MoltZip refuses an archive it can't handle before it changes anything.
 
-Exceptions: these solid blocks need room for the whole block, because their
-decoders cannot be stopped half way: 7z with BCJ2, bzip2, Deflate, PPMd, LZ4,
-Brotli or a password, and ZIP entries that are encrypted or use PPMd or Deflate64.
+</details>
 
-### Not supported
+## How it works
 
-- RAR 2 and older, and sparse files inside a tar (`tar -S`).
-- `restore` for RAR, compressed tar, `.z01` ZIPs, encrypted or BCJ2 7z, and archives with
-  links. They can still be stopped and continued.
-
-MoltZip refuses an archive it can't handle before changing anything.
-
-## Use
-
-```powershell
-. .\env.ps1                      # Windows build setup used for this project
-$m = ".\target\release\moltzip.exe"
-
-& $m check   big.zip             # space plan; changes nothing
-& $m list    big.zip
-& $m x       big.zip -o out      # in place: the archive is removed at the end
-& $m x       big.zip -o out --keep-archive   # normal extraction, archive untouched
-& $m x       secret.7z -p "pw"   # or set MOLTZIP_PASSWORD, or type it when asked
-& $m restore big.zip             # stop for good: the rest becomes a normal archive again
+```mermaid
+flowchart LR
+    A[Open archive] --> B{Does the next<br>file or block fit in<br>the free space?}
+    B -- Yes --> C[Extract a batch<br>from the end]
+    C --> D[Flush and<br>read back]
+    D --> E[Cut the end<br>off the archive]
+    E --> B
+    B -- "No, or compressed tar" --> F[Decode it all<br>once to check it]
+    F --> G[Decode again from<br>the front, writing files]
+    G --> H[Save files and<br>decoder state]
+    H --> I[Free the part<br>already read]
+    I --> G
 ```
 
-Options: `--keep-free 5GB` (space never used, default 2 GB) and `--no-sparse`.
-By default, long runs of zeros are left unallocated on disk; the files read back
-identical either way.
+**From the end.** An archive with many files is extracted last to first. Once a batch is safely on disk, the
+archive is cut short.
 
-Exit codes: 0 success, 3 not enough space (nothing lost; free space and run
-again), 1 any other error.
+**From the front.** One big file, a solid block or a compressed tar can't be cut that way. MoltZip decodes it
+from the front, regularly saves the decoder's exact state, and frees what it has already read. Ordinary
+decoders can't save their state, so MoltZip has its own for Deflate, LZMA, bzip2, zstd and RAR.
 
-## Safety
+### Safety
 
-- A file is claimed only after it is flushed to disk and read back. The archive is cut only behind claimed files.
-- Anything decoded from the front is first decoded and checked in full, before any of it is freed.
-- Paths that leave the output folder, symlinks pointing outside it, links through other links, duplicate names, overlapping ZIP entries and unknown compression methods are refused up front.
-- Progress files (`<archive>.moltzip*`) are only followed if this user started that extraction on this computer. Ownership records are kept in `MOLTZIP_STATE_DIR` if it is set. Otherwise they go in a `moltzip-state` folder next to the program if there is one (portable mode, used by `dist\`), and failing that in `%LOCALAPPDATA%\MoltZip`.
-- On Windows, creating a symlink needs Developer Mode or admin rights. Without them, a symlink is written as a small file holding its target, as Git does, and MoltZip says so.
+- A file counts as done only after it is flushed to disk and read back. The archive is cut only behind finished files.
+- Anything decoded from the front is checked in full before any of it is freed.
+- Refused up front: paths that leave the output folder, symlinks that point outside it, links through other links, duplicate names, overlapping ZIP entries and unknown compression methods.
+- Progress files (`<archive>.moltzip*`) are followed only if the same user started that extraction on the same computer.
 
-## Build and test
+<details>
+<summary><b>Where MoltZip keeps its records</b></summary>
 
-```powershell
-. .\env.ps1
-cargo build --release
+<br>
+
+It uses the first of these that applies:
+
+1. The folder in `MOLTZIP_STATE_DIR`, if it is set.
+2. A `moltzip-state` folder next to the program, for portable use.
+3. `%LOCALAPPDATA%\MoltZip` on Windows.
+
+</details>
+
+## Benchmark
+
+MoltZip was inspired by [HatchZip](https://github.com/xevrion/hatchzip), which had the idea first. On a nearly
+full disk, **MoltZip needs less space and HatchZip is faster**.
+
+| Archive | Least possible | MoltZip used | HatchZip used | Time, MoltZip / HatchZip |
+|---|--:|--:|--:|--:|
+| `tree.zip` | 386 MB | **402 MB** | 500 MB | 9.4 / **6.3 s** |
+| `tree.7z`, one solid block | 571 MB | **631 MB** | 752 MB | 14.9 / **10.5 s** |
+| `tree.tar.gz` | 375 MB | **376 MB** | 594 MB | 14.1 / **10.8 s** |
+| `tree.tar.zst`, one frame | 458 MB | **479 MB** | refused | 15.0 s / – |
+| `big.zip`, one 734 MB file | 337 MB | **351 MB** | 446 MB | 4.4 / **2.1 s** |
+
+<sub>MoltZip 0.2.1 and HatchZip 0.2.0 on 2026-12-25. Ryzen 5 5600H, 8 GB RAM, NVMe SSD, NTFS, Windows 11. The tree files hold 1.15 GB of text, media and one disk image. One run each, so treat the times as rough.</sub>
+
+HatchZip also does things MoltZip doesn't: it has Linux and Android versions, packs archives, extracts single
+files and salvages cut-off ZIPs. The full results are in the [design document](MoltZip-Design-Doc.md#41-benchmark-against-hatchzip).
+
+## Development
+
+```text
+crates/core/     The engine: planning, decoders, journal, the code that shrinks archives
+crates/cli/      The command-line tool and the end-to-end tests
+crates/gui/      The desktop app, built with egui
+packaging/mac/   Mac build, app bundle and self test
+vendor/          ppmd-rust with one addition that RAR 4 needs
+```
+
+```bash
 cargo test
 ```
 
-The tests compare MoltZip's decoders with `xz`, `bzip2`, `gzip` and `bsdtar`, extract
-RAR files whose contents were checked with 7-Zip, and kill the program at every
-step to see that the next run finishes the job.
+The tests use `xz`, `bzip2`, `gzip`, `bsdtar` and `zstd` to make test files.
 
-`MOLTZIP_TIMING=1` prints the time per phase. The design and the HatchZip
-analysis are in [MoltZip-Design-Doc.md](MoltZip-Design-Doc.md).
+- Decoders are compared with the standard tools, stopping and reloading their state on the way.
+- RAR files are checked against 7-Zip's output.
+- Crash tests stop the program at each flush and commit, then finish the job.
+- About 10,300 randomly damaged archives caused no crash and no hang.
+
+Set `MOLTZIP_TIMING=1` to print the time spent in each phase. The [design document](MoltZip-Design-Doc.md) covers
+the reasoning, the HatchZip analysis and what is still open.
+
+Found an archive that fails? [Open an issue](https://github.com/itz-ankit/moltzip/issues) with the output of
+`moltzip check`, the format and the tool that made it. Don't attach private files.
 
 ## Licence
 
-MIT or Apache-2.0, at your choice: [LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE).
-The RAR decoder is an independent implementation and contains no UnRAR code.
-`vendor/ppmd-rust` and the RAR test files keep their own licences, noted next to them.
+[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your choice.
+
+The RAR decoder is an independent implementation and contains no UnRAR code. `vendor/ppmd-rust` and the RAR test
+files keep their own licences, noted next to them.
