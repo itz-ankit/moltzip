@@ -384,6 +384,50 @@ pub fn same_disk(a: &Path, b: &Path) -> bool {
     dev(a).is_some_and(|d| dev(b) == Some(d))
 }
 
+/// Whether this is the first program to claim `archive` in the last few
+/// seconds. Explorer starts one program for every selected file, so selecting
+/// all pieces of a split archive starts several for the same archive at once.
+/// The claim ends after a while, so opening the archive again later works.
+pub fn claim_window(archive: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError};
+        use windows_sys::Win32::System::Threading::CreateMutexW;
+        const HELD: std::time::Duration = std::time::Duration::from_secs(5);
+        let full = std::fs::canonicalize(archive).unwrap_or_else(|_| archive.to_path_buf());
+        let mut h = DefaultHasher::new();
+        full.to_string_lossy().to_lowercase().hash(&mut h);
+        let name: Vec<u16> = format!("Local\\MoltZip-{:016x}", h.finish()).encode_utf16().chain([0]).collect();
+        // SAFETY: `name` ends with a zero and outlives the call; the error is
+        // read right after it.
+        let (handle, error) = unsafe { (CreateMutexW(std::ptr::null(), 0, name.as_ptr()), GetLastError()) };
+        if handle.is_null() {
+            return true;
+        }
+        let first = error != ERROR_ALREADY_EXISTS;
+        let handle = handle as usize;
+        let close = move || {
+            // SAFETY: the handle made above, closed only here.
+            unsafe { CloseHandle(handle as _) };
+        };
+        if first {
+            std::thread::spawn(move || {
+                std::thread::sleep(HELD);
+                close();
+            });
+        } else {
+            close();
+        }
+        first
+    }
+    #[cfg(unix)]
+    {
+        let _ = archive;
+        true
+    }
+}
+
 pub fn available_space(dir: &Path) -> io::Result<u64> {
     fs4::available_space(dir)
 }

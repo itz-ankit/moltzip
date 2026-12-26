@@ -39,6 +39,37 @@ impl Volumes {
     }
 }
 
+/// The file to open for a split archive when `path` is any other piece of it:
+/// `x.part1.rar` for `x.part2.rar`, `x.rar` for `x.r00`, `x.zip` for `x.z01`
+/// and `x.001` for `x.002`. None if `path` is not such a piece, or if the file
+/// to open is not there.
+pub fn first_piece(path: &Path) -> Option<PathBuf> {
+    let name = path.file_name()?.to_str()?;
+    let (stem, ext) = name.rsplit_once('.')?;
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let there = |n: String| Some(path.with_file_name(n)).filter(|p| p.is_file());
+    if ext.eq_ignore_ascii_case("rar") {
+        let (base, part) = stem.rsplit_once('.')?;
+        let (word, num) = part.split_at_checked(4)?;
+        if !word.eq_ignore_ascii_case("part") || !digits(num) || num.parse() == Ok(1u32) {
+            return None;
+        }
+        return there(format!("{base}.{word}{:0w$}.{ext}", 1, w = num.len()));
+    }
+    if ext.len() >= 3 && digits(ext) {
+        return if ext.parse() == Ok(1u32) { None } else { there(format!("{stem}.{:0w$}", 1, w = ext.len())) };
+    }
+    let (letter, num) = ext.split_at_checked(1)?;
+    if num.len() != 2 || !digits(num) {
+        return None;
+    }
+    match letter.as_bytes()[0].to_ascii_lowercase() {
+        b'z' => there(format!("{stem}.zip")),
+        b'r'..=b'y' => there(format!("{stem}.rar")),
+        _ => None,
+    }
+}
+
 /// Finds the pieces of a split archive from its first one, `name.001`.
 pub fn volume_paths(path: &Path) -> Result<Vec<PathBuf>> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -350,5 +381,33 @@ impl Seek for Reader {
         };
         self.pos = new.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "bad seek"))?;
         Ok(self.pos)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn any_piece_leads_to_the_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |n: &str| dir.path().join(n);
+        for n in ["a.part1.rar", "b.b.part01.rar", "c.rar", "d.zip", "e.7z.001"] {
+            std::fs::write(at(n), "").unwrap();
+        }
+        for (piece, first) in [
+            ("a.part2.rar", "a.part1.rar"),
+            ("b.b.part12.rar", "b.b.part01.rar"),
+            ("c.r00", "c.rar"),
+            ("c.s15", "c.rar"),
+            ("d.z01", "d.zip"),
+            ("e.7z.002", "e.7z.001"),
+        ] {
+            assert_eq!(first_piece(&at(piece)), Some(at(first)), "{piece}");
+        }
+        // First pieces, whole archives, and pieces whose first one is missing.
+        for n in ["a.part1.rar", "b.b.part01.rar", "c.rar", "d.zip", "e.7z.001", "gone.part2.rar", "gone.002", "a.gz", "\u{e9}", "x.\u{e9}1"] {
+            assert_eq!(first_piece(&at(n)), None, "{n}");
+        }
     }
 }

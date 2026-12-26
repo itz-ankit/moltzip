@@ -1,4 +1,4 @@
-MoltZip 0.2.2 - How to use it
+MoltZip 0.2.3 - How to use it
 ==============================
 
 MoltZip unpacks an archive (.zip, .rar, .7z, .tar.gz and others) "in place": the
@@ -48,7 +48,8 @@ rest becomes a normal archive again.
 ----------------
 - ZIP, 7z and RAR (including password-protected ones)
 - tar, .tar.gz, .tgz, .tar.bz2, .tar.xz, .tar.zst
-- Split archives. Keep all pieces in one folder and open:
+- Split archives. Keep all pieces in one folder. In the app, open any piece, or
+  select them all and right-click. With the command line, name this one:
     name.zip.001 or name.7z.001    the .001 file
     name.z01, name.z02, name.zip   the .zip file
     name.part1.rar, name.part2.rar the part1 file

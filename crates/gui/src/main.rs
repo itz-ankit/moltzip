@@ -15,7 +15,11 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
 
 fn main() -> eframe::Result<()> {
-    let archive = std::env::args_os().nth(1).map(PathBuf::from);
+    let archive = std::env::args_os().nth(1).map(|a| first_piece(PathBuf::from(a)));
+    // All pieces of a split archive were selected: one window is enough.
+    if archive.as_ref().is_some_and(|a| !moltzip_core::platform::claim_window(a)) {
+        return Ok(());
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("MoltZip")
@@ -41,6 +45,11 @@ fn main() -> eframe::Result<()> {
             Ok(Box::new(app))
         }),
     )
+}
+
+/// The file to open when any piece of a split archive was picked.
+fn first_piece(p: PathBuf) -> PathBuf {
+    moltzip_core::storage::first_piece(&p).unwrap_or(p)
 }
 
 /// What the plan says, copied out of the worker thread.
@@ -141,7 +150,7 @@ impl App {
     }
 
     fn choose(&mut self, archive: PathBuf, ctx: &egui::Context) {
-        self.archive = Some(archive);
+        self.archive = Some(first_piece(archive));
         self.output = None;
         self.password.clear();
         self.done.store(0, Ordering::Relaxed);
