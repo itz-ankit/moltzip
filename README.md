@@ -43,11 +43,11 @@ MoltZip frees the parts of the archive it no longer needs while it works.
 
 | System | Download |
 |---|---|
-| Windows 10 or 11, 64-bit | [MoltZip-0.2.2-windows.zip](https://github.com/itz-ankit/moltzip/releases/download/v0.2.2/MoltZip-0.2.2-windows.zip) |
-| macOS 11 or newer, Intel or Apple Silicon (test version) | [MoltZip-0.2.2-mac.zip](https://github.com/itz-ankit/moltzip/releases/download/v0.2.2/MoltZip-0.2.2-mac.zip) |
+| Windows 10 or 11, 64-bit | [MoltZip-0.2.3-windows.zip](https://github.com/itz-ankit/moltzip/releases/download/v0.2.3/MoltZip-0.2.3-windows.zip) |
+| macOS 11 or newer, Intel or Apple Silicon (test version) | [MoltZip-0.2.3-mac.zip](https://github.com/itz-ankit/moltzip/releases/download/v0.2.3/MoltZip-0.2.3-mac.zip) |
 
 Unzip it and open MoltZip. Each zip holds the app, the command-line tool and a short guide. The
-[release page](https://github.com/itz-ankit/moltzip/releases/tag/v0.2.2) has the SHA-256 checksums.
+[release page](https://github.com/itz-ankit/moltzip/releases/tag/v0.2.3) has the SHA-256 checksums.
 
 Neither build is signed with a paid certificate, so the system warns you the first time:
 
@@ -145,7 +145,7 @@ Exit codes: `0` success, `3` not enough space (nothing lost: free some and run i
 | `.rar` | RAR 4 and RAR 5, solid archives, passwords, hidden file names, symlinks, hard links, file copies |
 | `.tar` | Long names, pax headers, symlinks, hard links |
 | `.tar.gz` `.tar.bz2` `.tar.xz` `.tar.zst` | Also `.tgz` and similar names, single-block files included |
-| Split archives | `name.zip.001`, `name.7z.001`, `name.z01` … `name.zip`, `name.part1.rar`, `name.rar` + `name.r00`. Open the `.001`, the `.zip` or the first `.rar` |
+| Split archives | `name.zip.001`, `name.7z.001`, `name.z01` … `name.zip`, `name.part1.rar`, `name.rar` + `name.r00`. In the app, open any part; on the command line, the `.001`, the `.zip` or the first `.rar` |
 
 <details>
 <summary><b>Limits</b></summary>
