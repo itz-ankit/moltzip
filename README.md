@@ -43,11 +43,11 @@ MoltZip frees the parts of the archive it no longer needs while it works.
 
 | System | Download |
 |---|---|
-| Windows 10 or 11, 64-bit | [MoltZip-0.2.3-windows.zip](https://github.com/itz-ankit/moltzip/releases/download/v0.2.3/MoltZip-0.2.3-windows.zip) |
-| macOS 11 or newer, Intel or Apple Silicon (test version) | [MoltZip-0.2.3-mac.zip](https://github.com/itz-ankit/moltzip/releases/download/v0.2.3/MoltZip-0.2.3-mac.zip) |
+| Windows 10 or 11, 64-bit | [MoltZip-0.2.4-windows.zip](https://github.com/itz-ankit/moltzip/releases/download/v0.2.4/MoltZip-0.2.4-windows.zip) |
+| macOS 11 or newer, Intel or Apple Silicon (test version) | [MoltZip-0.2.4-mac.zip](https://github.com/itz-ankit/moltzip/releases/download/v0.2.4/MoltZip-0.2.4-mac.zip) |
 
 Unzip it and open MoltZip. Each zip holds the app, the command-line tool and a short guide. The
-[release page](https://github.com/itz-ankit/moltzip/releases/tag/v0.2.3) has the SHA-256 checksums.
+[release page](https://github.com/itz-ankit/moltzip/releases/tag/v0.2.4) has the SHA-256 checksums.
 
 Neither build is signed with a paid certificate, so the system warns you the first time:
 
