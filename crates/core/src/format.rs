@@ -210,6 +210,7 @@ pub struct Link {
     pub copy: bool,
 }
 
+#[derive(Clone)]
 pub struct Listed {
     pub links: Vec<Link>,
     /// Files that hold a symlink's target. They are extracted as files, then

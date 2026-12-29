@@ -2,6 +2,7 @@
 
 use crate::platform;
 use anyhow::{Context, Result, bail};
+use std::time::{Duration, SystemTime};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -204,6 +205,20 @@ impl Storage {
         let vols = self.vols.0.read().unwrap();
         let last = vols.last().context("the archive has no pieces")?;
         Ok(last.start + last.file.metadata()?.len())
+    }
+
+    /// Length and time of every piece, to tell whether the archive is still
+    /// the one read before. None if that can't be told: some disks keep times
+    /// to two seconds, so a change right after another could go unseen.
+    pub fn stamp(&self) -> Option<Vec<(u64, SystemTime)>> {
+        let vols = self.vols.0.read().unwrap();
+        vols.iter()
+            .map(|v| {
+                let m = v.file.metadata().ok()?;
+                let time = m.modified().ok()?;
+                (time.elapsed().ok()? > Duration::from_secs(3)).then_some((m.len(), time))
+            })
+            .collect()
     }
 
     fn check_writable(&self) -> Result<()> {

@@ -24,6 +24,13 @@ const BATCH_MAX_UNITS: usize = 512;
 const BATCH_MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const BUF_SIZE: usize = 1024 * 1024;
 const BLOCK: u64 = 4096;
+/// Files up to this size are decoded in memory and written in one go, under
+/// their final name. A stream holds many and writes several at once, because
+/// creating a small file takes longer than decoding it.
+const SMALL_FILE: u64 = BUF_SIZE as u64;
+/// Write the held files when they reach this many bytes, or this many files.
+const HOLD_BYTES: usize = 8 * 1024 * 1024;
+const HOLD_FILES: usize = 128;
 /// Zero runs of this size, aligned to it, are left as holes in the output.
 const SPARSE_CHUNK: usize = 64 * 1024;
 const PART_SUFFIX: &str = ".moltzip-part";
@@ -137,8 +144,10 @@ fn on_disk(size: u64) -> u64 {
 
 /// Profiles of large units, kept for the life of the program: a front end
 /// opens an archive more than once, and each takes a full decode to make.
-/// The key is the archive's path, length and time of change, and the unit.
-type ProfileKey = (PathBuf, u64, Option<std::time::SystemTime>, u64);
+/// The key is the archive's path and stamp, and the unit.
+type ProfileKey = (PathBuf, Stamp, u64);
+/// See `Storage::stamp`.
+type Stamp = Vec<(u64, std::time::SystemTime)>;
 static PROFILES: Mutex<Option<HashMap<ProfileKey, Profile>>> = Mutex::new(None);
 
 fn unit_on_disk(u: &Unit) -> u64 {
@@ -333,7 +342,10 @@ impl Extraction {
         let spanned = format == Format::Zip && storage.is_spanned_zip();
         let index = if spanned { spanned::joined_index(&storage)? } else { Tail { start: len, bytes: Vec::new() } };
         let index = Arc::new(index);
-        let listed = format::list(format, storage.reader(len, index.clone()), opts.password.as_deref())?;
+        let listed = match format {
+            Format::Compressed(_) => list_once(&archive, &storage, format, storage.reader(len, index.clone()))?,
+            _ => format::list(format, storage.reader(len, index.clone()), opts.password.as_deref())?,
+        };
         let tail = if spanned {
             if listed.tail_start != index.start {
                 bail!("the ZIP index is damaged");
@@ -534,14 +546,17 @@ impl Extraction {
     /// it; the normal path, with other decoders, still may.
     fn unit_profile(&self, job: &Job) -> Result<Option<Profile>> {
         let storage = self.storage.as_ref().context("the archive is missing")?;
-        let changed = fs::metadata(&self.archive).and_then(|m| m.modified()).ok();
-        let key = (self.archive.clone(), storage.byte_len()?, changed, job.unit);
-        if let Some(p) = PROFILES.lock().unwrap().get_or_insert_default().get(&key) {
+        let key = storage.stamp().map(|s| (self.archive.clone(), s, job.unit));
+        if let Some(k) = &key
+            && let Some(p) = PROFILES.lock().unwrap().get_or_insert_default().get(k)
+        {
             return Ok(Some(p.clone()));
         }
         match job.profile(storage.reader(self.journal.committed_len, self.tail.clone())) {
             Ok(p) => {
-                PROFILES.lock().unwrap().get_or_insert_default().insert(key, p.clone());
+                if let Some(k) = key {
+                    PROFILES.lock().unwrap().get_or_insert_default().insert(k, p.clone());
+                }
                 Ok(Some(p))
             }
             Err(e) if e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == ErrorKind::Unsupported) => Ok(None),
@@ -616,22 +631,12 @@ impl Extraction {
                 progress(done + sofar.fetch_add(n, Ordering::Relaxed) + n, total);
             })?;
             timer.mark("extract");
-            let dests: Vec<&Path> = written.iter().map(|w| w.dest.as_path()).collect();
-            platform::flush_renames(&out, &dests, ordered).context("cannot flush the output folder")?;
-            timer.mark("flush names");
+            // Durable and read back before the cut: once the archive is
+            // truncated, the file on disk is the only copy.
+            self.settle(&out, &written, ordered)?;
+            timer.mark("settle");
             batches += 1;
             crash_point("flush", batches);
-
-            // Read back before the cut: once the archive is truncated, the
-            // file on disk is the only copy.
-            written.par_iter().try_for_each(read_back)?;
-            timer.mark("read back");
-            for w in &written {
-                if let Some(mode) = w.mode {
-                    platform::set_mode(&File::open(&w.dest)?, mode)?;
-                }
-            }
-
             self.commit_cut(batch[0].start, batches)?;
             timer.mark("commit and cut");
             let bytes: u64 = batch.iter().map(Unit::output_size).sum();
@@ -741,6 +746,10 @@ impl Extraction {
 
         // Output not yet covered by a commit.
         let mut batch: Vec<Written> = Vec::new();
+        // Small files decoded but not written yet, and the one being decoded.
+        let mut held: Vec<(&Item, Vec<u8>)> = Vec::new();
+        let mut held_bytes = 0;
+        let mut small: Option<Vec<u8>> = None;
         let mut since = 0u64;
         // The bytes of this stream's files that were out before the last commit.
         let base = total - self.units.iter().map(Unit::output_size).sum::<u64>();
@@ -762,42 +771,61 @@ impl Extraction {
         loop {
             // Files with nothing to decode, and folders, need no data.
             while let Some(p) = job.pieces.get(next).filter(|p| p.item.size == 0) {
-                if let Some(w) = self.write_item(&out, &p.item, &mut std::io::empty(), false, &|_| {})? {
+                if let Some(w) = self.write_item(&out, &p.item, &mut std::io::empty(), &|_| {})? {
                     batch.push(w);
                 }
                 next += 1;
             }
             let Some(piece) = job.pieces.get(next) else { break };
             let stop = self.check_stop().is_err();
-            let due = since >= step || batch.len() >= max_files || stop;
+            let due = since >= step || batch.len() + held.len() >= max_files || stop;
             // Bytes before the file (tar headers) are decoded and dropped.
             let skip = piece.data.saturating_sub(at);
-            if skip == 0 && part.is_none() {
-                part = Some(self.create_part(&out, &piece.item)?);
+            if skip == 0 && part.is_none() && small.is_none() && piece.item.size <= SMALL_FILE {
+                small = Some(Vec::with_capacity(piece.item.size as usize));
+            } else if skip == 0 && part.is_none() && small.is_none() {
+                part = Some(timed("create", || self.create_part(&out, &piece.item))?);
             }
             let left = if skip > 0 { skip } else { piece.data + piece.item.size - at };
             // Up to the next commit; when that is due, up to the next point.
             let until = if since < step { step - since } else { min_step };
             let want = buf.len().min(usize::try_from(left.min(until)).unwrap_or(usize::MAX));
-            let n = dec.read(&mut buf[..want], due).context("the archive data does not decode")?;
+            let n = timed("decode", || dec.read(&mut buf[..want], due)).context("the archive data does not decode")?;
             if n == 0 && !(due && dec.at_point()) {
                 bail!("the archive ends early; it was changed since the extraction started");
             }
             at += n as u64;
             since += n as u64;
             if skip == 0 && n > 0 {
-                let w = part.as_mut().unwrap();
-                w.write(&buf[..n]).with_context(|| format!("cannot write {}", piece.item.path.display()))?;
+                if let Some(data) = &mut small {
+                    data.extend_from_slice(&buf[..n]);
+                } else {
+                    let w = part.as_mut().unwrap();
+                    timed("write", || w.write(&buf[..n]))
+                        .with_context(|| format!("cannot write {}", piece.item.path.display()))?;
+                }
                 made += n as u64;
                 progress(base + made, total);
                 if at == piece.data + piece.item.size {
-                    let w = part.take().unwrap();
-                    batch.push(self.finish_part(&out, &piece.item, w, false)?);
+                    if let Some(data) = small.take() {
+                        held_bytes += data.len();
+                        held.push((&piece.item, data));
+                        if held_bytes >= HOLD_BYTES || held.len() >= HOLD_FILES {
+                            self.write_held(&out, &mut held, &mut batch)?;
+                            held_bytes = 0;
+                        }
+                    } else {
+                        let w = part.take().unwrap();
+                        batch.push(timed("finish", || self.finish_part(&out, &piece.item, w))?);
+                    }
                     next += 1;
                 }
             }
             if since > room {
-                // More than was free when this step began: look again.
+                // More than was free when this step began: look again, with
+                // everything decoded so far on the disk.
+                self.write_held(&out, &mut held, &mut batch)?;
+                held_bytes = 0;
                 room = since + budget(self)?;
                 if room - since < (64 << 10) {
                     return Err(NoSpace(
@@ -807,9 +835,19 @@ impl Extraction {
                 }
             }
             if (due || since >= step) && dec.at_point() {
+                self.write_held(&out, &mut held, &mut batch)?;
+                held_bytes = 0;
+                if let Some(data) = small.take_if(|d| !d.is_empty()) {
+                    // The commit falls inside this file: its start has to be
+                    // on the disk, as with a large one.
+                    let item = &job.pieces[next].item;
+                    let mut w = self.create_part(&out, item)?;
+                    w.write(&data).with_context(|| format!("cannot write {}", item.path.display()))?;
+                    part = Some(w);
+                }
                 let (part_len, part_crc) = match &mut part {
                     Some(w) => {
-                        w.checkpoint().context("cannot flush a file")?;
+                        timed("checkpoint", || w.checkpoint()).context("cannot flush a file")?;
                         (w.pos, w.crc.clone().finalize())
                     }
                     None => (0, 0),
@@ -819,7 +857,7 @@ impl Extraction {
                 crash_point("flush", *batches);
                 let mut state = Saver::default();
                 dec.save(&mut state);
-                journal::write_atomic(&self.paths.states[slot], &state.0)?;
+                timed("state", || journal::write_atomic(&self.paths.states[slot], &state.0))?;
                 let point = Point { out: at, packed: dec.consumed() };
                 self.journal.stream = Some(Progress {
                     unit: job.unit,
@@ -839,7 +877,7 @@ impl Extraction {
                     // From a cluster early: a disk may leave an unaligned
                     // edge of the last hole allocated.
                     let from = freed.saturating_sub(64 << 10).max(job.source.start);
-                    punch = self.storage.as_ref().context("the archive is missing")?.punch(from, point.packed)?;
+                    punch = timed("punch", || self.storage.as_ref().context("the archive is missing")?.punch(from, point.packed))?;
                     freed = point.packed;
                 }
                 summary.files += batch.len() as u64;
@@ -860,6 +898,7 @@ impl Extraction {
                 }
             }
         }
+        self.write_held(&out, &mut held, &mut batch)?;
         self.settle(&out, &batch, ordered)?;
         *batches += 1;
         crash_point("flush", *batches);
@@ -868,20 +907,31 @@ impl Extraction {
         Ok(())
     }
 
+    /// Writes small files held in memory, several at once.
+    fn write_held(&self, out: &Path, held: &mut Vec<(&Item, Vec<u8>)>, batch: &mut Vec<Written>) -> Result<()> {
+        let written = timed("small files", || {
+            held.par_drain(..)
+                .map(|(item, data)| write_small(out, item, &data, self.sparse, &self.sparse_saved))
+                .collect::<Result<Vec<_>>>()
+        })?;
+        batch.extend(written);
+        Ok(())
+    }
+
     /// Makes finished files durable and checks they read back.
     fn settle(&self, out: &Path, batch: &[Written], ordered: bool) -> Result<()> {
         // Files were written one by one without waiting; flush them all at
         // once, which lets the disk work on them together.
-        batch.par_iter().try_for_each(|w| -> Result<()> {
+        timed("flush", || batch.par_iter().try_for_each(|w| -> Result<()> {
             OpenOptions::new()
                 .write(true)
                 .open(&w.dest)
                 .and_then(|f| f.sync_all())
                 .with_context(|| format!("cannot flush {}", w.dest.display()))
-        })?;
+        }))?;
         let dests: Vec<&Path> = batch.iter().map(|w| w.dest.as_path()).collect();
         platform::flush_renames(out, &dests, ordered).context("cannot flush the output folder")?;
-        batch.par_iter().try_for_each(read_back)?;
+        timed("read back", || batch.par_iter().try_for_each(read_back))?;
         for w in batch {
             if let Some(mode) = w.mode {
                 platform::set_mode(&File::open(&w.dest)?, mode)?;
@@ -959,7 +1009,7 @@ impl Extraction {
                 let reader = storage.reader(live, self.tail.clone());
                 let mut written = Vec::new();
                 format::extract_unit(&self.ctx, reader, unit, threads, self.password.as_deref(), &mut |item, data| {
-                    if let Some(w) = self.write_item(out, item, data, true, wrote)? {
+                    if let Some(w) = self.write_item(out, item, data, wrote)? {
                         written.push(w);
                     }
                     Ok(())
@@ -971,15 +1021,14 @@ impl Extraction {
         Ok(per_unit.into_iter().flatten().collect())
     }
 
-    /// Writes one file as a part file and renames it into place. `sync`
-    /// flushes it first; without it the caller must flush it before the
-    /// journal claims it (a resume deletes unclaimed files either way).
+    /// Writes one file, a large one as a part file that is renamed into
+    /// place. The caller must flush it before the journal claims it (a resume
+    /// deletes unclaimed files).
     fn write_item(
         &self,
         out: &Path,
         item: &Item,
         data: &mut dyn Read,
-        sync: bool,
         wrote: &dyn Fn(u64),
     ) -> Result<Option<Written>> {
         if item.kind == Kind::Dir {
@@ -987,9 +1036,19 @@ impl Extraction {
             fs::create_dir_all(&dest).with_context(|| format!("cannot create {}", dest.display()))?;
             return Ok(None);
         }
+        if item.size <= SMALL_FILE {
+            self.check_stop()?;
+            let mut bytes = Vec::with_capacity(item.size as usize + 1);
+            data.take(item.size + 1).read_to_end(&mut bytes).context("the archive data does not decode")?;
+            if bytes.len() as u64 > item.size {
+                bail!("the archive holds more data for this file than it records");
+            }
+            let written = write_small(out, item, &bytes, self.sparse, &self.sparse_saved)?;
+            wrote(item.size);
+            return Ok(Some(written));
+        }
         let mut w = self.create_part(out, item)?;
-        // A small file needs no large buffer.
-        let mut buf = vec![0u8; (item.size as usize).saturating_add(1).clamp(4096, BUF_SIZE)];
+        let mut buf = vec![0u8; BUF_SIZE];
         loop {
             // Stopping here loses only this batch, which a resume redoes.
             self.check_stop()?;
@@ -1005,39 +1064,23 @@ impl Extraction {
             w.write(&buf[..n]).with_context(|| format!("cannot write {}", item.path.display()))?;
             wrote(n as u64);
         }
-        self.finish_part(out, item, w, sync).map(Some)
+        self.finish_part(out, item, w).map(Some)
     }
 
     fn create_part(&self, out: &Path, item: &Item) -> Result<SparseWriter> {
         let dest = out.join(&item.path);
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent).with_context(|| format!("cannot create {}", parent.display()))?;
-        }
-        let part = part_path(&dest);
-        let f = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&part)
-            .with_context(|| format!("cannot create {}", part.display()))?;
+        let f = create_file(&part_path(&dest))?;
         Ok(SparseWriter::new(f, self.sparse && item.size >= SPARSE_CHUNK as u64))
     }
 
-    fn finish_part(&self, out: &Path, item: &Item, w: SparseWriter, sync: bool) -> Result<Written> {
+    fn finish_part(&self, out: &Path, item: &Item, w: SparseWriter) -> Result<Written> {
         let dest = out.join(&item.path);
         let part = part_path(&dest);
         let (f, len, crc, skipped) = w.finish().with_context(|| format!("cannot write {}", part.display()))?;
-        if len != item.size {
-            bail!("decoded {len} bytes where the archive records {}", item.size);
-        }
-        if item.crc.is_some_and(|c| c != crc) {
-            bail!("{}: the checksum does not match; the archive is damaged", item.path.display());
-        }
+        check_data(item, len, crc)?;
         self.sparse_saved.fetch_add(skipped, Ordering::Relaxed);
         if let Some(t) = item.mtime {
             f.set_modified(t).ok();
-        }
-        if sync {
-            f.sync_all().with_context(|| format!("cannot flush {}", part.display()))?;
         }
         drop(f);
         if fs::symlink_metadata(&dest).is_ok() {
@@ -1453,11 +1496,82 @@ fn check_destinations(out: &Path, units: &[Unit], links: &[Link]) -> Result<()> 
     Ok(())
 }
 
+/// Writes a whole file that is in memory under its final name. Nothing is
+/// lost by skipping the part file: until the journal claims the file, a
+/// resume deletes it under either name.
+fn write_small(out: &Path, item: &Item, data: &[u8], sparse: bool, saved: &AtomicU64) -> Result<Written> {
+    let (len, crc) = (data.len() as u64, crc32fast::hash(data));
+    check_data(item, len, crc)?;
+    let dest = out.join(&item.path);
+    let mut w = SparseWriter::new(create_file(&dest)?, sparse && item.size >= SPARSE_CHUNK as u64);
+    let (f, _, _, skipped) = match w.write(data).and_then(|()| w.finish()) {
+        Ok(done) => done,
+        Err(e) => {
+            // Not a half-written file under the final name.
+            fs::remove_file(&dest).ok();
+            return Err(e).with_context(|| format!("cannot write {}", dest.display()));
+        }
+    };
+    saved.fetch_add(skipped, Ordering::Relaxed);
+    if let Some(t) = item.mtime {
+        f.set_modified(t).ok();
+    }
+    Ok(Written { dest, len, crc, mode: item.mode })
+}
+
+fn check_data(item: &Item, len: u64, crc: u32) -> Result<()> {
+    if len != item.size {
+        bail!("decoded {len} bytes where the archive records {}", item.size);
+    }
+    if item.crc.is_some_and(|c| c != crc) {
+        bail!("{}: the checksum does not match; the archive is damaged", item.path.display());
+    }
+    Ok(())
+}
+
+/// Creates a file that must not exist yet, and its folder if that is missing.
+fn create_file(path: &Path) -> Result<File> {
+    let open = || OpenOptions::new().write(true).create_new(true).open(path);
+    let made = match (open(), path.parent()) {
+        (Err(e), Some(parent)) if e.kind() == ErrorKind::NotFound => {
+            fs::create_dir_all(parent).with_context(|| format!("cannot create {}", parent.display()))?;
+            open()
+        }
+        (made, _) => made,
+    };
+    match made {
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+            bail!("{} appeared while extracting; nothing was overwritten", path.display())
+        }
+        made => made.with_context(|| format!("cannot create {}", path.display())),
+    }
+}
+
 struct Written {
     dest: PathBuf,
     len: u64,
     crc: u32,
     mode: Option<u32>,
+}
+
+/// The last compressed tar listed. Listing one decodes all of it, and the app
+/// opens an archive for the plan, after each changed option, and to extract.
+static LISTED: Mutex<Option<(PathBuf, Stamp, format::Listed)>> = Mutex::new(None);
+
+fn list_once(archive: &Path, storage: &Storage, format: Format, reader: crate::storage::Reader) -> Result<format::Listed> {
+    let stamp = storage.stamp();
+    if let Some((path, s, l)) = &*LISTED.lock().unwrap()
+        && path == archive
+        && stamp.as_ref() == Some(s)
+    {
+        return Ok(l.clone());
+    }
+    let listed = format::list(format, reader, None)?;
+    // Unchanged while it was read, too.
+    if let Some(s) = stamp.filter(|s| storage.stamp().as_ref() == Some(s)) {
+        *LISTED.lock().unwrap() = Some((archive.to_path_buf(), s, listed.clone()));
+    }
+    Ok(listed)
 }
 
 /// Opens the file again by its path and checks it holds what was written,
@@ -1529,6 +1643,21 @@ struct Timer {
     last: std::time::Instant,
 }
 
+/// Time per step of a stream, summed over the run, for `MOLTZIP_TIMING`.
+static STEPS: Mutex<Vec<(&str, std::time::Duration)>> = Mutex::new(Vec::new());
+
+fn timed<T>(step: &'static str, f: impl FnOnce() -> T) -> T {
+    let start = std::time::Instant::now();
+    let r = f();
+    let took = start.elapsed();
+    let mut steps = STEPS.lock().unwrap();
+    match steps.iter_mut().find(|s| s.0 == step) {
+        Some(s) => s.1 += took,
+        None => steps.push((step, took)),
+    }
+    r
+}
+
 impl Timer {
     fn new() -> Self {
         Self { on: std::env::var_os("MOLTZIP_TIMING").is_some(), last: std::time::Instant::now() }
@@ -1537,6 +1666,9 @@ impl Timer {
     fn mark(&mut self, phase: &str) {
         if self.on {
             eprintln!("[timing] {phase}: {:.3}s", self.last.elapsed().as_secs_f64());
+            for (step, took) in STEPS.lock().unwrap().drain(..) {
+                eprintln!("[timing]     {step}: {:.3}s", took.as_secs_f64());
+            }
         }
         self.last = std::time::Instant::now();
     }
