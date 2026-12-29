@@ -71,6 +71,13 @@ pub fn vouches(archive: &Path, output: &Path) -> bool {
     record == Record { archive: key(archive), output: output.to_path_buf() }
 }
 
+/// Whether this user started extracting `archive`, into any folder.
+pub fn started(archive: &Path) -> bool {
+    let Some(path) = file(archive) else { return false };
+    let Ok(bytes) = fs::read(path) else { return false };
+    serde_json::from_slice::<Record>(&bytes).is_ok_and(|r| r.archive == key(archive))
+}
+
 pub fn forget(archive: &Path) {
     if let Some(path) = file(archive) {
         let _ = fs::remove_file(path);

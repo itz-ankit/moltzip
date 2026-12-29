@@ -292,6 +292,42 @@ fn restore_tar() {
 }
 
 #[test]
+fn stopped_before_the_progress_file_starts_over() {
+    for (make, name) in [(make_zip as fn(&Path, &Tree), "a.zip"), (make_tar, "a.tar")] {
+        for crash in ["start:1", "start:2"] {
+            let dir = tempfile::tempdir().unwrap();
+            let archive = dir.path().join(name);
+            let out = dir.path().join("out");
+            let tree = sample();
+            make(&archive, &tree);
+            let original = fs::read(&archive).unwrap();
+            let o = extract(&archive, &out, &[], &[("MOLTZIP_CRASH_AT", crash)]);
+            assert_eq!(o.status.code(), Some(99), "{name} {crash}");
+            assert!(!side_files(&archive).is_empty(), "{name} {crash}");
+            assert_eq!(fs::read(&archive).unwrap(), original, "{name} {crash}");
+            assert_ok(&extract(&archive, &out, &[], &[]));
+            assert_eq!(read_tree(&out), tree, "{name} {crash}");
+            assert!(!archive.exists() && side_files(&archive).is_empty(), "{name} {crash}");
+        }
+    }
+}
+
+#[test]
+fn side_files_of_others_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let archive = dir.path().join("a.zip");
+    make_zip(&archive, &sample());
+    let before = fs::read(&archive).unwrap();
+    let tail = dir.path().join("a.zip.moltzip-tail");
+    fs::write(&tail, b"not ours").unwrap();
+    let o = extract(&archive, &dir.path().join("out"), &[], &[]);
+    assert!(!o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("in the way"));
+    assert_eq!(fs::read(&archive).unwrap(), before);
+    assert_eq!(fs::read(&tail).unwrap(), b"not ours");
+}
+
+#[test]
 fn planted_progress_files_are_refused() {
     let dir = tempfile::tempdir().unwrap();
     let archive = dir.path().join("a.zip");

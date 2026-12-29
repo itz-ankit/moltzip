@@ -317,7 +317,10 @@ impl Extraction {
 
     fn open_fresh(archive: PathBuf, paths: Paths, given: Option<PathBuf>, opts: &Options) -> Result<Self> {
         for p in [&paths.tail, &paths.units] {
-            if p.exists() {
+            // The progress file is written last and removed first. Without it,
+            // these are left from a run of ours that was stopped before it
+            // touched the archive or after it was done, and are replaced.
+            if p.exists() && !state::started(&archive) {
                 bail!("{} is in the way; delete it if no extraction of this archive is running", p.display());
             }
         }
@@ -573,7 +576,9 @@ impl Extraction {
             };
             self.journal.tail_crc = crc32fast::hash(tail_bytes);
             journal::write_atomic(&self.paths.tail, tail_bytes)?;
+            crash_point("start", 1);
             self.journal.units_crc = journal::save_units(&self.paths.units, &self.units)?;
+            crash_point("start", 2);
             self.journal.save(&self.paths.journal)?;
         } else {
             self.remove_uncommitted()?;
