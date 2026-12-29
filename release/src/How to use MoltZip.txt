@@ -1,4 +1,4 @@
-MoltZip 0.2.4 - How to use it
+MoltZip 0.2.5 - How to use it
 ==============================
 
 MoltZip unpacks an archive (.zip, .rar, .7z, .tar.gz and others) "in place": the
