@@ -81,6 +81,9 @@ pub struct Plan {
     pub remaining: u64,
     pub needed: u64,
     pub kept_needs: u64,
+    /// Set when the output is on another disk than an archive that is to be
+    /// removed: the space needed if it were on the archive's own.
+    pub own_disk_needs: Option<u64>,
     /// `needed` counts on freeing a large file's archive bytes while it is
     /// still coming out, by an amount only estimated so far.
     pub estimated: bool,
@@ -466,6 +469,7 @@ impl Extraction {
         let kept_needs = tail_cost + all_out + copies;
         // What the archive gives back only helps on its own disk.
         let same_disk = platform::same_disk(&self.archive, &existing_ancestor(&self.journal.output));
+        let own_disk_needs = (!same_disk && !self.journal.keep).then_some(needed);
         let needed = if same_disk { needed } else { kept_needs };
         Ok(Plan {
             format: self.format.name(),
@@ -474,6 +478,7 @@ impl Extraction {
             remaining: self.units.iter().map(Unit::output_size).sum::<u64>() - done,
             needed: if self.journal.keep { kept_needs } else { needed },
             kept_needs,
+            own_disk_needs,
             estimated: estimated && same_disk && !self.journal.keep,
             available,
             reserved: self.reserved,

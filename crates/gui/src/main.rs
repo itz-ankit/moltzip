@@ -7,7 +7,7 @@
 mod look;
 
 use eframe::egui;
-use moltzip_core::{Extraction, NoSpace, Options, PasswordNeeded, Stopped, default_output, human};
+use moltzip_core::{platform, Extraction, NoSpace, Options, PasswordNeeded, Stopped, default_output, human};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -16,8 +16,13 @@ use std::time::Instant;
 
 fn main() -> eframe::Result<()> {
     let archive = std::env::args_os().nth(1).map(|a| first_piece(PathBuf::from(a)));
-    // All pieces of a split archive were selected: one window is enough.
-    if archive.as_ref().is_some_and(|a| !moltzip_core::platform::claim_window(a)) {
+    // One window per archive, also when all pieces of a split archive were
+    // selected, or the menu was clicked again before the window showed.
+    let claim = archive.as_deref().and_then(platform::claim_window);
+    if let Some(a) = &archive
+        && claim.is_none()
+    {
+        platform::show_window(&window_title(a));
         return Ok(());
     }
     let options = eframe::NativeOptions {
@@ -40,7 +45,7 @@ fn main() -> eframe::Result<()> {
             look::install(&cc.egui_ctx);
             let mut app = App::default();
             if let Some(a) = archive {
-                app.choose(a, &cc.egui_ctx);
+                app.open(a, claim, &cc.egui_ctx);
             }
             Ok(Box::new(app))
         }),
@@ -52,6 +57,11 @@ fn first_piece(p: PathBuf) -> PathBuf {
     moltzip_core::storage::first_piece(&p).unwrap_or(p)
 }
 
+/// Names the archive, so that another start of MoltZip finds its window.
+fn window_title(archive: &Path) -> String {
+    format!("{} - MoltZip", archive.file_name().unwrap_or_default().to_string_lossy())
+}
+
 /// What the plan says, copied out of the worker thread.
 #[derive(Clone)]
 struct Info {
@@ -61,6 +71,7 @@ struct Info {
     remaining: u64,
     needed: u64,
     kept_needs: u64,
+    own_disk_needs: Option<u64>,
     available: u64,
     reserved: u64,
     resuming: bool,
@@ -90,6 +101,7 @@ enum Stage {
 
 struct App {
     archive: Option<PathBuf>,
+    claim: Option<platform::Claim>,
     output: Option<PathBuf>,
     keep_archive: bool,
     sparse: bool,
@@ -111,6 +123,7 @@ impl Default for App {
     fn default() -> Self {
         Self {
             archive: None,
+            claim: None,
             output: None,
             keep_archive: false,
             sparse: true,
@@ -150,7 +163,20 @@ impl App {
     }
 
     fn choose(&mut self, archive: PathBuf, ctx: &egui::Context) {
-        self.archive = Some(first_piece(archive));
+        let archive = first_piece(archive);
+        let same = self.archive.as_ref() == Some(&archive);
+        let claim = self.claim.take_if(|_| same).or_else(|| platform::claim_window(&archive));
+        if claim.is_none() {
+            platform::show_window(&window_title(&archive));
+            return;
+        }
+        self.open(archive, claim, ctx);
+    }
+
+    fn open(&mut self, archive: PathBuf, claim: Option<platform::Claim>, ctx: &egui::Context) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(window_title(&archive)));
+        self.archive = Some(archive);
+        self.claim = claim;
         self.output = None;
         self.password.clear();
         self.done.store(0, Ordering::Relaxed);
@@ -161,6 +187,7 @@ impl App {
             if let Some(gb) = std::env::var("MOLTZIP_GUI_KEEP_FREE").ok().and_then(|v| v.parse().ok()) {
                 self.keep_free_gb = gb;
             }
+            self.output = std::env::var_os("MOLTZIP_GUI_OUTPUT").map(PathBuf::from);
         }
         self.plan(ctx);
     }
@@ -183,6 +210,7 @@ impl App {
                     remaining: p.remaining,
                     needed: p.needed,
                     kept_needs: p.kept_needs,
+                    own_disk_needs: p.own_disk_needs,
                     available: p.available,
                     reserved: p.reserved,
                     resuming: p.resuming,
@@ -276,6 +304,10 @@ impl App {
         let Some(rx) = &self.rx else { return };
         if let Ok(msg) = rx.try_recv() {
             self.rx = None;
+            if matches!(msg, Msg::Done(_)) {
+                // The same name may be downloaded again and opened anew.
+                self.claim = None;
+            }
             self.stage = match msg {
                 Msg::Planned(info) => {
                     Stage::Ready(info)
@@ -524,7 +556,16 @@ impl App {
         let room = format!("{} is free, and {} of it is always left alone.", human(i.available), human(i.reserved));
         ui.label(look::weak(ui, room));
         if !self.keep_archive && !i.resuming {
-            let after = format!("The archive's own {} is free again at the end.", human(i.archive_len));
+            let size = human(i.archive_len);
+            let after = match i.own_disk_needs {
+                Some(n) if n < i.needed => format!(
+                    "The archive is on another drive, so removing it frees {size} there, not here. Extracted on the \
+                     archive's own drive, it would need only about {}.",
+                    human(n)
+                ),
+                Some(_) => format!("The archive is on another drive; its {size} is free again there at the end."),
+                None => format!("The archive's own {size} is free again at the end."),
+            };
             ui.label(look::weak(ui, after));
         }
         if !i.fits {

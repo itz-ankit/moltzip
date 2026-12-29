@@ -384,48 +384,73 @@ pub fn same_disk(a: &Path, b: &Path) -> bool {
     dev(a).is_some_and(|d| dev(b) == Some(d))
 }
 
-/// Whether this is the first program to claim `archive` in the last few
-/// seconds. Explorer starts one program for every selected file, so selecting
-/// all pieces of a split archive starts several for the same archive at once.
-/// The claim ends after a while, so opening the archive again later works.
-pub fn claim_window(archive: &Path) -> bool {
+/// Held by the one window that has an archive open; dropping it lets another
+/// window open that archive.
+pub struct Claim(#[cfg(windows)] usize);
+
+#[cfg(windows)]
+impl Drop for Claim {
+    fn drop(&mut self) {
+        // SAFETY: the handle made in `claim_window`, closed only here.
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0 as _) };
+    }
+}
+
+/// Claims `archive` for a window, or returns None if another window has it.
+/// Explorer starts one program for every selected file, and people click
+/// again when a slow computer shows nothing yet; without this, each start
+/// opens a window, and the windows lock each other out of the archive.
+pub fn claim_window(archive: &Path) -> Option<Claim> {
     #[cfg(windows)]
     {
         use std::hash::{DefaultHasher, Hash, Hasher};
-        use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError};
+        use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
         use windows_sys::Win32::System::Threading::CreateMutexW;
-        const HELD: std::time::Duration = std::time::Duration::from_secs(5);
         let full = std::fs::canonicalize(archive).unwrap_or_else(|_| archive.to_path_buf());
         let mut h = DefaultHasher::new();
         full.to_string_lossy().to_lowercase().hash(&mut h);
-        let name: Vec<u16> = format!("Local\\MoltZip-{:016x}", h.finish()).encode_utf16().chain([0]).collect();
+        let name = wide(&format!("Local\\MoltZip-{:016x}", h.finish()));
         // SAFETY: `name` ends with a zero and outlives the call; the error is
         // read right after it.
         let (handle, error) = unsafe { (CreateMutexW(std::ptr::null(), 0, name.as_ptr()), GetLastError()) };
-        if handle.is_null() {
-            return true;
-        }
-        let first = error != ERROR_ALREADY_EXISTS;
-        let handle = handle as usize;
-        let close = move || {
-            // SAFETY: the handle made above, closed only here.
-            unsafe { CloseHandle(handle as _) };
-        };
-        if first {
-            std::thread::spawn(move || {
-                std::thread::sleep(HELD);
-                close();
-            });
-        } else {
-            close();
-        }
-        first
+        // A null handle is harmless to close, and no reason to refuse.
+        let claim = Claim(handle as usize);
+        (handle.is_null() || error != ERROR_ALREADY_EXISTS).then_some(claim)
     }
     #[cfg(unix)]
     {
         let _ = archive;
-        true
+        Some(Claim())
     }
+}
+
+/// Brings the window with this exact title to the front, if there is one.
+pub fn show_window(title: &str) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            FindWindowW, IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow,
+        };
+        let title = wide(title);
+        // SAFETY: `title` ends with a zero and outlives the calls, which cope
+        // with a window that has just closed.
+        unsafe {
+            let w = FindWindowW(std::ptr::null(), title.as_ptr());
+            if !w.is_null() {
+                if IsIconic(w) != 0 {
+                    ShowWindow(w, SW_RESTORE);
+                }
+                SetForegroundWindow(w);
+            }
+        }
+    }
+    #[cfg(unix)]
+    let _ = title;
+}
+
+#[cfg(windows)]
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
 }
 
 pub fn available_space(dir: &Path) -> io::Result<u64> {
@@ -539,6 +564,20 @@ mod tests {
         assert_eq!(bits(), usual);
         set_mode(&f, 0o4750).unwrap();
         assert_eq!(bits(), 0o750);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_archive_is_claimed_until_its_window_lets_go() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a.rar"), dir.path().join("b.rar"));
+        std::fs::write(&a, "").unwrap();
+        let first = claim_window(&a);
+        assert!(first.is_some());
+        assert!(claim_window(&dir.path().join("A.RAR")).is_none(), "the same file in other letters");
+        assert!(claim_window(&b).is_some());
+        drop(first);
+        assert!(claim_window(&a).is_some());
     }
 
     #[test]
